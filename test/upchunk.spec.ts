@@ -553,7 +553,7 @@ describe('integration', () => {
 
       upload.on('attempt', onAttempt);
 
-      upload.on('offline', () => {
+      upload.once('offline', () => {
         expect(upload.offline).to.be.true;
         setTimeout(() => {
           upload.off('attempt', onAttempt);
@@ -573,7 +573,7 @@ describe('integration', () => {
         attemptCount = attemptCount + 1;
       });
 
-      upload.on('offline', () => {
+      upload.once('offline', () => {
         setNavigatorOnLine(true);
         window.dispatchEvent(new Event('online'));
       });
@@ -589,15 +589,75 @@ describe('integration', () => {
       xhrMock.put(endpoint, { status: 200 });
 
       const upload = createUploadFixture({ skipInitialOnlineCheck: true });
-
-      upload.on('offline', () => {
+      const onOffline = () => {
         done(new Error('Expected no offline event'));
-      });
+      };
+
+      upload.on('offline', onOffline);
 
       upload.on('success', () => {
+        upload.off('offline', onOffline);
         expect(upload.offline).to.be.false;
         done();
       });
+    });
+
+    it('runs a single upload loop when back online before the endpoint resolves', (done) => {
+      let attemptCount = 0;
+      let successCount = 0;
+      xhrMock.put(endpoint, { status: 200 });
+
+      const upload = createUploadFixture({
+        endpoint: () =>
+          new Promise<string>((resolve) => setTimeout(() => resolve(endpoint), 50)),
+      });
+
+      upload.on('attempt', () => {
+        attemptCount = attemptCount + 1;
+      });
+      upload.on('success', () => {
+        successCount = successCount + 1;
+      });
+
+      setNavigatorOnLine(true);
+      window.dispatchEvent(new Event('online'));
+
+      setTimeout(() => {
+        expect(attemptCount).to.equal(2);
+        expect(successCount).to.equal(1);
+        done();
+      }, 300);
+    });
+
+    it('dispatches offline once when the connection flaps before the endpoint resolves', (done) => {
+      let offlineCount = 0;
+      let attemptCount = 0;
+      xhrMock.put(endpoint, { status: 200 });
+
+      const upload = createUploadFixture({
+        endpoint: () =>
+          new Promise<string>((resolve) => setTimeout(() => resolve(endpoint), 50)),
+      });
+
+      upload.on('offline', () => {
+        offlineCount = offlineCount + 1;
+      });
+      upload.on('attempt', () => {
+        attemptCount = attemptCount + 1;
+      });
+
+      setNavigatorOnLine(true);
+      window.dispatchEvent(new Event('online'));
+      setNavigatorOnLine(false);
+      window.dispatchEvent(new Event('offline'));
+
+      setTimeout(() => {
+        upload.abort();
+        expect(offlineCount).to.equal(1);
+        expect(attemptCount).to.equal(0);
+        expect(upload.offline).to.be.true;
+        done();
+      }, 150);
     });
   });
 });

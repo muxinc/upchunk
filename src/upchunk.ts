@@ -394,7 +394,8 @@ export class UpChunk {
       !options.skipInitialOnlineCheck &&
       typeof window !== 'undefined' &&
       !window.navigator.onLine;
-    const isOfflineAtStart = this._offline;
+    let isOfflineSinceCreation = this._offline;
+    let hasStarted = false;
     this._paused = false;
     this.success = false;
     this.nextChunkRangeStart = 0;
@@ -448,10 +449,14 @@ export class UpChunk {
 
     this.getEndpoint()
       .then(() => {
-        // Let consumers know the upload is waiting for an `online` event
-        // instead of silently never starting.
-        if (isOfflineAtStart && this.offline) {
-          this.dispatch('offline');
+        hasStarted = true;
+        if (this.offline) {
+          // Let consumers know the upload is waiting for an `online` event
+          // instead of silently never starting, unless a window `offline`
+          // event already told them.
+          if (isOfflineSinceCreation) {
+            this.dispatch('offline');
+          }
           return;
         }
         return this.sendChunks();
@@ -470,14 +475,20 @@ export class UpChunk {
         if (!this.offline) return;
 
         this._offline = false;
+        isOfflineSinceCreation = false;
         this.dispatch('online');
-        this.sendChunks();
+        // Before the endpoint is ready, the initial start above sends the
+        // chunks, so starting here too would run two upload loops at once.
+        if (hasStarted) {
+          this.sendChunks();
+        }
       });
 
       window.addEventListener('offline', () => {
         if (this.offline) return;
 
         this._offline = true;
+        isOfflineSinceCreation = false;
         this.dispatch('offline');
       });
     }
