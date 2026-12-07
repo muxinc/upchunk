@@ -525,4 +525,79 @@ describe('integration', () => {
       });
     });
   });
+
+  describe('offline at creation', () => {
+    const setNavigatorOnLine = (value: boolean) => {
+      Object.defineProperty(window.navigator, 'onLine', {
+        configurable: true,
+        get: () => value,
+      });
+    };
+
+    beforeEach(() => {
+      setNavigatorOnLine(false);
+    });
+
+    afterEach(() => {
+      // @ts-ignore
+      delete window.navigator.onLine;
+    });
+
+    it('dispatches an offline event and sends nothing when created while navigator.onLine is false', (done) => {
+      xhrMock.put(endpoint, { status: 200 });
+
+      const upload = createUploadFixture();
+      const onAttempt = () => {
+        done(new Error('Expected no attempt while offline'));
+      };
+
+      upload.on('attempt', onAttempt);
+
+      upload.on('offline', () => {
+        expect(upload.offline).to.be.true;
+        setTimeout(() => {
+          upload.off('attempt', onAttempt);
+          upload.abort();
+          done();
+        }, 50);
+      });
+    });
+
+    it('starts uploading once back online', (done) => {
+      let attemptCount = 0;
+      xhrMock.put(endpoint, { status: 200 });
+
+      const upload = createUploadFixture();
+
+      upload.on('attempt', () => {
+        attemptCount = attemptCount + 1;
+      });
+
+      upload.on('offline', () => {
+        setNavigatorOnLine(true);
+        window.dispatchEvent(new Event('online'));
+      });
+
+      upload.on('success', () => {
+        expect(upload.offline).to.be.false;
+        expect(attemptCount).to.equal(2);
+        done();
+      });
+    });
+
+    it('uploads while navigator.onLine is false when skipInitialOnlineCheck is true', (done) => {
+      xhrMock.put(endpoint, { status: 200 });
+
+      const upload = createUploadFixture({ skipInitialOnlineCheck: true });
+
+      upload.on('offline', () => {
+        done(new Error('Expected no offline event'));
+      });
+
+      upload.on('success', () => {
+        expect(upload.offline).to.be.false;
+        done();
+      });
+    });
+  });
 });

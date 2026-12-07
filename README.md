@@ -224,6 +224,10 @@ Returns an instance of `UpChunk` and begins uploading the specified `File`.
 
   Falls back to reading entire file into memory for cases where support for streams is unreliable (see, e.g. [this upchunk issue](https://github.com/muxinc/upchunk/issues/134) and the corresponding [webkit bug report](https://bugs.webkit.org/show_bug.cgi?id=272600)).
 
+- `skipInitialOnlineCheck` <small>type: `boolean`, default: `false`</small>
+
+  Starts the upload even if `navigator.onLine` is `false` when it is created. `navigator.onLine` only reflects whether a network interface is available, and some browsers, VPNs and sleep/wake cycles report `false` while requests still succeed. Going offline and back online during the upload still pauses and resumes it.
+
 ### UpChunk Instance Properties
 
 - `offline` <small>type: `(readonly) boolean` default: `false`</small>
@@ -270,7 +274,7 @@ Events are fired with a [`CustomEvent`](https://developer.mozilla.org/en-US/docs
 
 - `offline`
 
-  Fired when the client has gone offline.
+  Fired when the client has gone offline, or once the upload is ready to start if it was created while `navigator.onLine` was `false`. In that case the upload waits for an `online` event before sending anything (see also: `skipInitialOnlineCheck`).
 
 - `online`
 
