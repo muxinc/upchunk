@@ -335,6 +335,7 @@ export interface UpChunkOptions {
   maxChunkSize?: number;
   minChunkSize?: number;
   useLargeFileWorkaround?: boolean;
+  skipInitialOnlineCheck?: boolean;
 }
 
 export class UpChunk {
@@ -388,7 +389,13 @@ export class UpChunk {
     // offline is false if
     // 1. we're not running in the browser (aka window is undefined) -OR-
     // 2. we're not online (as advertised by navigator.onLine)
-    this._offline = typeof window !== 'undefined' && !window.navigator.onLine;
+    // unless the caller opted out of this check via `skipInitialOnlineCheck`.
+    this._offline =
+      !options.skipInitialOnlineCheck &&
+      typeof window !== 'undefined' &&
+      !window.navigator.onLine;
+    let isOfflineSinceCreation = this._offline;
+    let hasStarted = false;
     this._paused = false;
     this.success = false;
     this.nextChunkRangeStart = 0;
@@ -441,7 +448,19 @@ export class UpChunk {
     this.validateOptions();
 
     this.getEndpoint()
-      .then(() => this.sendChunks())
+      .then(() => {
+        hasStarted = true;
+        if (this.offline) {
+          // Let consumers know the upload is waiting for an `online` event
+          // instead of silently never starting, unless a window `offline`
+          // event already told them.
+          if (isOfflineSinceCreation) {
+            this.dispatch('offline');
+          }
+          return;
+        }
+        return this.sendChunks();
+      })
       .catch((e) => {
         const message = e?.message ? `: ${e.message}` : '';
         this.dispatch('error', {
@@ -456,14 +475,20 @@ export class UpChunk {
         if (!this.offline) return;
 
         this._offline = false;
+        isOfflineSinceCreation = false;
         this.dispatch('online');
-        this.sendChunks();
+        // Before the endpoint is ready, the initial start above sends the
+        // chunks, so starting here too would run two upload loops at once.
+        if (hasStarted) {
+          this.sendChunks();
+        }
       });
 
       window.addEventListener('offline', () => {
         if (this.offline) return;
 
         this._offline = true;
+        isOfflineSinceCreation = false;
         this.dispatch('offline');
       });
     }
