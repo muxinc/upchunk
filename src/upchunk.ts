@@ -656,20 +656,14 @@ export class UpChunk {
   private xhrPromise(options: XhrUrlConfig): Promise<XhrResponse> {
     const beforeSend = (xhrObject: XMLHttpRequest) => {
       xhrObject.upload.onprogress = (event: ProgressEvent) => {
-        const remainingChunks = this.totalChunks - this.chunkCount;
-        const percentagePerChunk =
-          (this.file.size - this.nextChunkRangeStart) /
-          this.file.size /
-          remainingChunks;
-        const currentChunkProgress =
-          event.loaded / (event.total ?? this.chunkByteSize);
-        const chunkPercentage = currentChunkProgress * percentagePerChunk;
+        // Each request sends a raw Blob, so loaded is already a byte count.
+        const uploadedBytes = this.nextChunkRangeStart + event.loaded;
         // NOTE: Since progress events are "eager" and do not (yet) have sufficient context
         // to "know" if the request was e.g. successful, we need to "recompute"/"rewind"
         // progress if/when we detect failures. See failedChunkUploadCb(), below. (CJP)
         this.dispatch(
           'progress',
-          Math.min((this.successfulPercentage + chunkPercentage) * 100, 100)
+          Math.min((uploadedBytes / this.file.size) * 100, 100)
         );
       };
     };
