@@ -265,6 +265,35 @@ describe('integration', () => {
     });
   });
 
+  for (const dynamicChunkSize of [false, true]) {
+    it(`reports byte progress with a short final chunk (dynamicChunkSize=${dynamicChunkSize})`, (done) => {
+      xhrMock.put(endpoint, { status: 200 });
+      // xhr-mock reads body.length for upload progress. Blobs expose size instead.
+      // @ts-ignore xhr does not declare its replaceable XMLHttpRequest constructor.
+      xhr.XMLHttpRequest = class extends window.XMLHttpRequest {
+        send(body: Blob) {
+          this.setRequestHeader('Content-Length', String(body.size));
+          super.send(Object.assign(body, { length: body.size }));
+        }
+      };
+      const upload = createUploadFixture(
+        { dynamicChunkSize },
+        new File([new ArrayBuffer(640 * 1024)], 'test.mp4')
+      );
+
+      const percentages: number[] = [];
+      upload.on('progress', (event) => percentages.push(event.detail));
+      upload.on('error', (err) => done(err));
+      upload.on('success', () => {
+        // The first 256 KiB is 40% of the file in either mode.
+        expect(percentages).to.deep.equal(
+          dynamicChunkSize ? [40, 100] : [40, 80, 100]
+        );
+        done();
+      });
+    });
+  }
+
   it('abort pauses the upload and cancels the current XHR request', (done) => {
     let upload: UpChunk;
     let attemptCt = 0;
