@@ -494,6 +494,50 @@ describe('integration', () => {
   });
 
   describe('endpoint promise error handling', () => {
+    it('uses the URL resolved by the endpoint callback', (done) => {
+      xhrMock.put(endpoint, { status: 200 });
+      const upload = createUploadFixture({ endpoint: () => Promise.resolve(endpoint) });
+      upload.on('error', (err) => done(new Error(err.detail.message)));
+      upload.on('success', () => done());
+    });
+
+    it('reports a missing return value through the error event', (done) => {
+      const upload = createUploadFixture({
+        // @ts-expect-error JavaScript callbacks can forget to return the promise
+        endpoint: () => {},
+      });
+
+      upload.on('attempt', () => done(new Error('Unexpected upload attempt')));
+      upload.on('error', (err) => {
+        expect(err.detail.message).to.include('endpoint must return a string');
+        done();
+      });
+    });
+
+    it('reports synchronous endpoint failures through the error event', (done) => {
+      const upload = createUploadFixture({
+        endpoint: () => {
+          throw new Error('Unable to create upload');
+        },
+      });
+
+      upload.on('error', (err) => {
+        expect(err.detail.message).to.equal('Failed to get endpoint: Unable to create upload');
+        done();
+      });
+    });
+
+    for (const url of ['', '   ']) {
+      it(`rejects a blank endpoint ${JSON.stringify(url)} before attempting an upload`, (done) => {
+        const upload = createUploadFixture({ endpoint: () => Promise.resolve(url) });
+        upload.on('attempt', () => done(new Error('Unexpected upload attempt')));
+        upload.on('error', (err) => {
+          expect(err.detail.message).to.include('empty');
+          done();
+        });
+      });
+    }
+
     it('dispatches an error if the endpoint promise fails', (done) => {
       const upload = createUploadFixture({
         endpoint: () => Promise.reject(new Error('Endpoint fetch failed')),
