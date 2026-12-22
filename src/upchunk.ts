@@ -638,19 +638,21 @@ export class UpChunk {
   /**
    * Endpoint can either be a URL or a function that returns a promise that resolves to a string.
    */
-  private getEndpoint() {
-    if (typeof this.endpoint === 'string') {
-      this.endpointValue = this.endpoint;
-      return Promise.resolve(this.endpoint);
+  private async getEndpoint() {
+    const value =
+      typeof this.endpoint === 'string'
+        ? this.endpoint
+        : await this.endpoint(this.file);
+
+    if (typeof value !== 'string') {
+      throw new TypeError('endpoint must return a string');
+    }
+    if (!value.trim()) {
+      throw new TypeError('endpoint URL must not be empty');
     }
 
-    return this.endpoint(this.file).then((value) => {
-      this.endpointValue = value;
-      if (typeof value !== 'string') {
-        throw new TypeError('endpoint must return a string');
-      }
-      return this.endpointValue;
-    });
+    this.endpointValue = value;
+    return value;
   }
 
   private xhrPromise(options: XhrUrlConfig): Promise<XhrResponse> {
